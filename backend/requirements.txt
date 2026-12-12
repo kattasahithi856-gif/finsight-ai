@@ -1,4 +1,3 @@
-a
 fastapi
 uvicorn[standard]
 sqlalchemy
