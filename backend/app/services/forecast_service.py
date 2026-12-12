@@ -1,58 +1,46 @@
-"""Replaceable interface for demand predictions supplied by another module."""
+"""Connect the backend to the trained ML demand predictor."""
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
-
-
-@dataclass(frozen=True)
-class DemandPrediction:
-    """A forecast value with metadata about its source and generation time."""
-
-    product_id: int
-    predicted_demand: int
-    source: str
-    generated_at: datetime
+import importlib.util
+import sys
+from functools import lru_cache
+from pathlib import Path
 
 
-class SampleForecastProvider:
-    """Accept sample predictions supplied by a caller.
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PREDICTOR_PATH = PROJECT_ROOT / "ML" / "predictor.py"
 
-    This provider does not train a model or infer demand. Replace this class
-    with an adapter to Member 1's model output when that interface is ready.
-    """
 
-    def get_prediction(
-        self,
-        *,
-        product_id: int,
-        predicted_demand: int,
-        source: str = "manual_sample",
-    ) -> DemandPrediction:
-        if product_id <= 0:
-            raise ValueError("Product ID must be positive.")
-        if predicted_demand < 0:
-            raise ValueError("Predicted demand cannot be negative.")
-        if not source.strip():
-            raise ValueError("Prediction source cannot be empty.")
+@lru_cache(maxsize=1)
+def load_predictor():
+    """Load the ML predictor once, when the first forecast is requested."""
 
-        return DemandPrediction(
-            product_id=product_id,
-            predicted_demand=predicted_demand,
-            source=source.strip(),
-            generated_at=datetime.now(timezone.utc),
+    if not PREDICTOR_PATH.exists():
+        raise FileNotFoundError(
+            f"ML predictor not found: {PREDICTOR_PATH}"
         )
 
+    spec = importlib.util.spec_from_file_location(
+        "finsight_ml_predictor",
+        PREDICTOR_PATH,
+    )
 
-def get_sample_prediction(
-    *,
-    product_id: int,
-    predicted_demand: int,
-    source: str = "manual_sample",
-) -> DemandPrediction:
-    """Convenience function used by API integration code."""
-    provider = SampleForecastProvider()
-    return provider.get_prediction(
-        product_id=product_id,
-        predicted_demand=predicted_demand,
-        source=source,
+    if spec is None or spec.loader is None:
+        raise ImportError("Could not load the ML predictor.")
+
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+
+    return module.predict_demand
+
+
+def get_ml_predictions(store_id: int, item_id: int, days: int = 7):
+    """Generate demand predictions using the trained ML model."""
+
+    predict_demand = load_predictor()
+
+    return predict_demand(
+        store_id=store_id,
+        item_id=item_id,
+        days=days,
     )
