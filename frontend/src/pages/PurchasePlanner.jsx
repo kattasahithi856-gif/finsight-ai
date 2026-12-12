@@ -1,393 +1,404 @@
 
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
-const products = [
-  {
-    id: 1,
-    name: 'Basmati Rice 5kg',
-    currentStock: 12,
-    predictedDemand: 40,
-    safetyStock: 5,
-    purchasePrice: 520,
-    sellingPrice: 650,
-  },
-  {
-    id: 2,
-    name: 'Sunflower Oil 1L',
-    currentStock: 8,
-    predictedDemand: 35,
-    safetyStock: 5,
-    purchasePrice: 115,
-    sellingPrice: 145,
-  },
-  {
-    id: 3,
-    name: 'Toor Dal 1kg',
-    currentStock: 4,
-    predictedDemand: 30,
-    safetyStock: 5,
-    purchasePrice: 105,
-    sellingPrice: 130,
-  },
-  {
-    id: 4,
-    name: 'Sugar 1kg',
-    currentStock: 18,
-    predictedDemand: 25,
-    safetyStock: 5,
-    purchasePrice: 40,
-    sellingPrice: 48,
-  },
-  {
-    id: 5,
-    name: 'Tea Powder 250g',
-    currentStock: 6,
-    predictedDemand: 20,
-    safetyStock: 4,
-    purchasePrice: 85,
-    sellingPrice: 110,
-  },
-]
+import {
+  getProducts,
+  getInventory,
+  analysePurchase,
+} from '../services/api'
 
 function formatCurrency(value) {
-  return `₹${value.toLocaleString('en-IN', {
+  return `₹${Number(value || 0).toLocaleString('en-IN', {
     maximumFractionDigits: 2,
   })}`
 }
 
 function PurchasePlanner() {
-  const [selectedProduct, setSelectedProduct] = useState('1')
+  const [products, setProducts] = useState([])
+  const [inventory, setInventory] = useState([])
+  const [selectedProduct, setSelectedProduct] = useState('')
   const [budget, setBudget] = useState('10000')
+  const [predictedDemand, setPredictedDemand] = useState('30')
+  const [safetyStock, setSafetyStock] = useState('5')
+  const [purchasePrice, setPurchasePrice] = useState('')
+  const [minimumOrder, setMinimumOrder] = useState('1')
+
+  const [result, setResult] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [analysing, setAnalysing] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    async function loadData() {
+      try {
+        const [productData, inventoryData] = await Promise.all([
+          getProducts(),
+          getInventory(),
+        ])
+
+        setProducts(productData)
+        setInventory(inventoryData)
+
+        if (productData.length > 0) {
+          setSelectedProduct(String(productData[0].id))
+          setPurchasePrice(String(productData[0].cost_price))
+        }
+      } catch (err) {
+        setError(err.message || 'Unable to load products.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadData()
+  }, [])
 
   const product = products.find(
     (item) => item.id === Number(selectedProduct)
   )
 
-  const result = useMemo(() => {
-    const availableBudget = Math.max(0, Number(budget) || 0)
+  const stockRecord = inventory.find(
+    (item) => item.product_id === Number(selectedProduct)
+  )
 
-    const requiredStock =
-      product.predictedDemand + product.safetyStock
+  const currentStock = stockRecord?.quantity ?? 0
 
-    const requiredQuantity = Math.max(
-      0,
-      requiredStock - product.currentStock
+  function handleProductChange(value) {
+    setSelectedProduct(value)
+    setResult(null)
+
+    const selected = products.find(
+      (item) => item.id === Number(value)
     )
 
-    const affordableQuantity = Math.floor(
-      availableBudget / product.purchasePrice
-    )
-
-    const recommendedQuantity = Math.min(
-      requiredQuantity,
-      affordableQuantity
-    )
-
-    const investment =
-      recommendedQuantity * product.purchasePrice
-
-    const expectedRevenue =
-      recommendedQuantity * product.sellingPrice
-
-    const estimatedProfit = expectedRevenue - investment
-
-    const profitMargin =
-      expectedRevenue > 0
-        ? (estimatedProfit / expectedRevenue) * 100
-        : 0
-
-    const roi =
-      investment > 0
-        ? (estimatedProfit / investment) * 100
-        : 0
-
-    const remainingBudget = availableBudget - investment
-
-    return {
-      requiredStock,
-      requiredQuantity,
-      affordableQuantity,
-      recommendedQuantity,
-      investment,
-      expectedRevenue,
-      estimatedProfit,
-      profitMargin,
-      roi,
-      remainingBudget,
+    if (selected) {
+      setPurchasePrice(String(selected.cost_price))
     }
-  }, [product, budget])
+  }
+
+  async function handleAnalyse(event) {
+    event.preventDefault()
+
+    if (!product) return
+
+    try {
+      setAnalysing(true)
+      setError('')
+      setResult(null)
+
+      const response = await analysePurchase({
+        product_id: product.id,
+        predicted_demand: Number(predictedDemand),
+        current_stock: currentStock,
+        safety_stock: Number(safetyStock),
+        purchase_price: Number(purchasePrice),
+        selling_price: product.selling_price,
+        budget: Number(budget),
+        minimum_order_quantity: Number(minimumOrder),
+      })
+
+      setResult(response)
+    } catch (err) {
+      setError(err.message || 'Purchase analysis failed.')
+    } finally {
+      setAnalysing(false)
+    }
+  }
+
+  if (loading) {
+    return <section className="panel">Loading purchase planner...</section>
+  }
+
+  if (!products.length) {
+    return (
+      <section className="panel">
+        <h3>No products available</h3>
+        <p>Add products to your inventory before planning purchases.</p>
+      </section>
+    )
+  }
 
   return (
     <>
-      {/* Page Heading */}
-
       <div className="page-heading">
         <div>
           <p className="eyebrow">PURCHASE INTELLIGENCE</p>
           <h1>Purchase Planner</h1>
           <p className="subheading">
-            Make smarter purchasing decisions within your budget.
+            Find the right purchase quantity within your available budget.
           </p>
         </div>
       </div>
-
-      {/* Input Section */}
 
       <section className="panel purchase-input-panel">
         <div className="panel-heading">
           <div>
             <h3>Plan Your Purchase</h3>
-            <p>
-              Select a product and enter your available budget.
-            </p>
+            <p>Enter your demand estimate and purchasing constraints.</p>
           </div>
         </div>
 
-        <div className="purchase-input-grid">
+        <form onSubmit={handleAnalyse}>
+          <div className="purchase-input-grid">
+            <div className="purchase-field">
+              <label htmlFor="product-select">Select Product</label>
+              <select
+                id="product-select"
+                value={selectedProduct}
+                onChange={(e) => handleProductChange(e.target.value)}
+              >
+                {products.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="purchase-field">
-            <label htmlFor="product-select">
-              Select Product
-            </label>
+            <div className="purchase-field">
+              <label htmlFor="budget-input">Available Budget (₹)</label>
+              <input
+                id="budget-input"
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+              />
+            </div>
 
-            <select
-              id="product-select"
-              value={selectedProduct}
-              onChange={(e) =>
-                setSelectedProduct(e.target.value)
-              }
-            >
-              {products.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
+            <div className="purchase-field">
+              <label htmlFor="demand-input">Predicted Demand (units)</label>
+              <input
+                id="demand-input"
+                type="number"
+                min="0"
+                required
+                value={predictedDemand}
+                onChange={(e) => setPredictedDemand(e.target.value)}
+              />
+            </div>
+
+            <div className="purchase-field">
+              <label htmlFor="safety-input">Safety Stock (units)</label>
+              <input
+                id="safety-input"
+                type="number"
+                min="0"
+                required
+                value={safetyStock}
+                onChange={(e) => setSafetyStock(e.target.value)}
+              />
+            </div>
+
+            <div className="purchase-field">
+              <label htmlFor="price-input">Purchase Price per Unit (₹)</label>
+              <input
+                id="price-input"
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(e.target.value)}
+              />
+            </div>
+
+            <div className="purchase-field">
+              <label htmlFor="moq-input">Supplier Minimum Order</label>
+              <input
+                id="moq-input"
+                type="number"
+                min="1"
+                required
+                value={minimumOrder}
+                onChange={(e) => setMinimumOrder(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="purchase-product-details">
+            <div>
+              <span>Current Stock</span>
+              <strong>{currentStock} units</strong>
+            </div>
+
+            <div>
+              <span>Selling Price</span>
+              <strong>{formatCurrency(product?.selling_price)}</strong>
+            </div>
+
+            <div>
+              <span>Category</span>
+              <strong>{product?.category}</strong>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="date-button"
+            disabled={analysing}
+          >
+            {analysing ? 'Analysing...' : 'Analyse Purchase'}
+          </button>
+        </form>
+      </section>
+
+      {error && (
+        <section className="panel">
+          <p className="warning-text">{error}</p>
+        </section>
+      )}
+
+      {result && (
+        <>
+          <section className="panel purchase-recommendation">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">BACKEND RECOMMENDATION</p>
+                <h3>{product.name}</h3>
+                <p>{result.recommendation}</p>
+              </div>
+
+              <span className="recommendation-tag">
+                Budget-aware
+              </span>
+            </div>
+
+            <div className="recommendation-quantity">
+              <span>Recommended Purchase Quantity</span>
+              <strong>{result.recommended_quantity} units</strong>
+              <small>
+                {result.required_quantity} units required before
+                budget and supplier constraints
+              </small>
+            </div>
+
+            <div className="purchase-calculation-grid">
+              <div className="calculation-item">
+                <span>Required Stock</span>
+                <strong>{result.required_stock} units</strong>
+              </div>
+
+              <div className="calculation-item">
+                <span>Affordable Quantity</span>
+                <strong>{result.affordable_quantity} units</strong>
+              </div>
+
+              <div className="calculation-item">
+                <span>Minimum Order</span>
+                <strong>{result.minimum_order_quantity} units</strong>
+              </div>
+
+              <div className="calculation-item">
+                <span>Total Investment</span>
+                <strong>{formatCurrency(result.total_investment)}</strong>
+              </div>
+            </div>
+          </section>
+
+          <div className="purchase-results-grid">
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Expected Sales Revenue</span>
+                <span className="stat-icon">₹</span>
+              </div>
+              <h2>{formatCurrency(result.expected_sales_revenue)}</h2>
+              <p>Estimated sales value</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Estimated Gross Profit</span>
+                <span className="stat-icon">↗</span>
+              </div>
+              <h2>{formatCurrency(result.estimated_gross_profit)}</h2>
+              <p>Before operating expenses</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Profit Margin</span>
+                <span className="stat-icon">%</span>
+              </div>
+              <h2>{Number(result.profit_margin_percent).toFixed(1)}%</h2>
+              <p>Estimated gross margin</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Return on Investment</span>
+                <span className="stat-icon">◎</span>
+              </div>
+              <h2>{Number(result.roi_percent).toFixed(1)}%</h2>
+              <p>Estimated ROI</p>
+            </div>
+          </div>
+
+          <section className="panel budget-summary">
+            <div className="panel-heading">
+              <div>
+                <h3>Budget Summary</h3>
+                <p>Purchase investment and remaining budget.</p>
+              </div>
+            </div>
+
+            <div className="budget-values">
+              <div>
+                <span>Available Budget</span>
+                <strong>{formatCurrency(budget)}</strong>
+              </div>
+
+              <div>
+                <span>Purchase Investment</span>
+                <strong>{formatCurrency(result.total_investment)}</strong>
+              </div>
+
+              <div>
+                <span>Remaining Budget</span>
+                <strong className="positive">
+                  {formatCurrency(result.remaining_budget)}
+                </strong>
+              </div>
+            </div>
+
+            <div className="budget-progress">
+              <div
+                className="budget-progress-fill"
+                style={{
+                  width: `${Number(budget) > 0
+                    ? Math.min(
+                        100,
+                        (result.total_investment / Number(budget)) * 100
+                      )
+                    : 0}%`,
+                }}
+              />
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Calculation Assumptions</h3>
+                <p>Important limitations of this recommendation.</p>
+              </div>
+            </div>
+
+            <ul>
+              {result.assumptions.map((assumption, index) => (
+                <li key={index}>{assumption}</li>
               ))}
-            </select>
-          </div>
-
-          <div className="purchase-field">
-            <label htmlFor="budget-input">
-              Available Budget (₹)
-            </label>
-
-            <input
-              id="budget-input"
-              type="number"
-              min="0"
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
-              placeholder="Enter your budget"
-            />
-          </div>
-
-        </div>
-      </section>
-
-      {/* Selected Product Details */}
-
-      <section className="panel purchase-product-panel">
-        <div className="panel-heading">
-          <div>
-            <h3>{product.name}</h3>
-            <p>Current product information</p>
-          </div>
-        </div>
-
-        <div className="purchase-product-details">
-          <div>
-            <span>Current Stock</span>
-            <strong>{product.currentStock} units</strong>
-          </div>
-
-          <div>
-            <span>Predicted Demand</span>
-            <strong>{product.predictedDemand} units</strong>
-          </div>
-
-          <div>
-            <span>Safety Stock</span>
-            <strong>{product.safetyStock} units</strong>
-          </div>
-
-          <div>
-            <span>Purchase Price</span>
-            <strong>
-              {formatCurrency(product.purchasePrice)}
-            </strong>
-          </div>
-
-          <div>
-            <span>Selling Price</span>
-            <strong>
-              {formatCurrency(product.sellingPrice)}
-            </strong>
-          </div>
-        </div>
-      </section>
-
-      {/* Purchase Recommendation */}
-
-      <section className="panel purchase-recommendation">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">RECOMMENDED PURCHASE</p>
-            <h3>Purchase Recommendation</h3>
-            <p>
-              Based on predicted demand, current inventory and budget.
-            </p>
-          </div>
-
-          <span className="recommendation-tag">
-            Budget-aware
-          </span>
-        </div>
-
-        <div className="recommendation-quantity">
-          <span>Recommended Quantity</span>
-          <strong>
-            {result.recommendedQuantity} units
-          </strong>
-          <small>
-            Out of {result.requiredQuantity} units required
-          </small>
-        </div>
-
-        <div className="purchase-calculation-grid">
-
-          <div className="calculation-item">
-            <span>Required Stock</span>
-            <strong>{result.requiredStock} units</strong>
-          </div>
-
-          <div className="calculation-item">
-            <span>Required Purchase</span>
-            <strong>{result.requiredQuantity} units</strong>
-          </div>
-
-          <div className="calculation-item">
-            <span>Affordable Quantity</span>
-            <strong>{result.affordableQuantity} units</strong>
-          </div>
-
-          <div className="calculation-item">
-            <span>Investment Required</span>
-            <strong>{formatCurrency(result.investment)}</strong>
-          </div>
-
-        </div>
-      </section>
-
-      {/* Financial Projection */}
-
-      <div className="purchase-results-grid">
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Expected Sales Revenue</span>
-            <span className="stat-icon">₹</span>
-          </div>
-
-          <h2>
-            {formatCurrency(result.expectedRevenue)}
-          </h2>
-
-          <p>Estimated sales value</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Estimated Gross Profit</span>
-            <span className="stat-icon">↗</span>
-          </div>
-
-          <h2>
-            {formatCurrency(result.estimatedProfit)}
-          </h2>
-
-          <p className="positive">Estimated profit</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Profit Margin</span>
-            <span className="stat-icon">%</span>
-          </div>
-
-          <h2>{result.profitMargin.toFixed(1)}%</h2>
-
-          <p>Estimated gross margin</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Return on Investment</span>
-            <span className="stat-icon">◎</span>
-          </div>
-
-          <h2>{result.roi.toFixed(1)}%</h2>
-
-          <p>Estimated ROI</p>
-        </div>
-
-      </div>
-
-      {/* Budget Summary */}
-
-      <section className="panel budget-summary">
-        <div className="panel-heading">
-          <div>
-            <h3>Budget Summary</h3>
-            <p>How your available budget is allocated.</p>
-          </div>
-        </div>
-
-        <div className="budget-values">
-          <div>
-            <span>Available Budget</span>
-            <strong>{formatCurrency(Math.max(0, Number(budget) || 0))}</strong>
-          </div>
-
-          <div>
-            <span>Purchase Investment</span>
-            <strong>{formatCurrency(result.investment)}</strong>
-          </div>
-
-          <div>
-            <span>Remaining Budget</span>
-            <strong className="positive">
-              {formatCurrency(result.remainingBudget)}
-            </strong>
-          </div>
-        </div>
-
-        <div className="budget-progress">
-          <div
-            className="budget-progress-fill"
-            style={{
-              width: `${
-                Number(budget) > 0
-                  ? Math.min(
-                      100,
-                      (result.investment / Number(budget)) * 100
-                    )
-                  : 0
-              }%`,
-            }}
-          />
-        </div>
-
-        <p className="budget-note">
-          {result.recommendedQuantity === 0
-            ? 'Your current budget is insufficient for the required purchase.'
-            : result.recommendedQuantity < result.requiredQuantity
-            ? 'Your budget covers only part of the required purchase.'
-            : 'Your budget is sufficient to cover the required purchase.'}
-        </p>
-      </section>
+            </ul>
+          </section>
+        </>
+      )}
 
       <p className="purchase-disclaimer">
-        Estimates are based on sample demand and pricing data.
-        Actual sales, costs and profits may differ.
+        Predicted demand is entered as an estimate and is not actual sales.
+        Expected revenue and gross profit assume every recommended unit sells
+        at the current selling price. This analysis does not change inventory.
       </p>
     </>
   )

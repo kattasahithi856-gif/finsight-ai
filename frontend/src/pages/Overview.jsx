@@ -1,11 +1,77 @@
 
+import { useEffect, useState } from 'react'
+import {
+  getDashboard,
+  getInventory,
+  getLowStock,
+} from '../services/api'
+
 import {
   StatCard,
   ProductRow,
-  StockRow
+  StockRow,
 } from '../components/Shared'
 
+function formatCurrency(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN', {
+    maximumFractionDigits: 2,
+  })}`
+}
+
 function Overview() {
+  const [dashboard, setDashboard] = useState(null)
+  const [inventory, setInventory] = useState([])
+  const [lowStock, setLowStock] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    async function loadDashboard() {
+      try {
+        setLoading(true)
+        setError('')
+
+        const [dashboardData, inventoryData, lowStockData] =
+          await Promise.all([
+            getDashboard(),
+            getInventory(),
+            getLowStock(),
+          ])
+
+        setDashboard(dashboardData)
+        setInventory(inventoryData)
+        setLowStock(lowStockData)
+      } catch (err) {
+        setError(err.message || 'Unable to load dashboard data.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadDashboard()
+  }, [])
+
+  if (loading) {
+    return <div className="panel">Loading business overview...</div>
+  }
+
+  if (error) {
+    return (
+      <section className="panel">
+        <h3>Unable to load dashboard</h3>
+        <p>{error}</p>
+        <p>Check that the FastAPI backend is running.</p>
+      </section>
+    )
+  }
+
+  if (!dashboard) return null
+
+  const bestProducts = dashboard.best_selling_products || []
+  const netProfit = dashboard.net_profit_after_expenses || 0
+  const monthly = dashboard.monthly_summary || {}
+  const daily = dashboard.daily_summary || {}
+
   return (
     <>
       <div className="page-heading">
@@ -13,106 +79,82 @@ function Overview() {
           <p className="eyebrow">BUSINESS OVERVIEW</p>
           <h1>Good evening, Admin <span>✦</span></h1>
           <p className="subheading">
-            Here's what's happening with your business today.
+            Here's what's happening with your business.
           </p>
         </div>
 
-        <button className="date-button">
-          Last 30 days⌄
-        </button>
+        <span className="date-button">
+          All recorded history
+        </span>
       </div>
 
       <div className="stats-grid">
         <StatCard
           title="Total Revenue"
-          value="₹2,48,500"
-          change="+12.8%"
+          value={formatCurrency(dashboard.total_revenue)}
+          change="Recorded sales"
           positive
         />
 
         <StatCard
           title="Total Expenses"
-          value="₹1,42,800"
-          change="+4.2%"
+          value={formatCurrency(dashboard.total_expenses)}
+          change="Recorded expenses"
         />
 
         <StatCard
-          title="Net Profit"
-          value="₹1,05,700"
-          change="+18.6%"
-          positive
+          title="Estimated Net Profit"
+          value={formatCurrency(netProfit)}
+          change="After recorded expenses"
+          positive={netProfit >= 0}
         />
 
         <StatCard
           title="Low Stock Items"
-          value="08"
+          value={String(lowStock.length).padStart(2, '0')}
           change="Needs attention"
-          warning
+          warning={lowStock.length > 0}
+          positive={lowStock.length === 0}
         />
       </div>
 
       <div className="content-grid">
-
         <section className="panel revenue-panel">
           <div className="panel-heading">
             <div>
-              <h3>Revenue & Profit</h3>
-              <p>Financial performance over time</p>
+              <h3>Financial Summary</h3>
+              <p>Actual recorded daily and monthly figures</p>
             </div>
-
-            <button className="select-button">
-              This month⌄
-            </button>
           </div>
 
-          <div className="chart-placeholder">
-
-            <div className="chart-y-labels">
-              <span>₹80k</span>
-              <span>₹60k</span>
-              <span>₹40k</span>
-              <span>₹20k</span>
-              <span>₹0</span>
-            </div>
-
-            <svg
-              viewBox="0 0 600 220"
-              preserveAspectRatio="none"
-            >
-              {[20, 65, 110, 155, 200].map(y => (
-                <line
-                  key={y}
-                  x1="0"
-                  y1={y}
-                  x2="600"
-                  y2={y}
-                  className="grid-line"
-                />
-              ))}
-
-              <polyline
-                points="0,160 75,125 150,140 225,85 300,105 375,55 450,75 525,25 600,45"
-                className="revenue-line"
-              />
-
-              <polyline
-                points="0,190 75,165 150,175 225,140 300,150 375,115 450,130 525,90 600,105"
-                className="profit-line"
-              />
-            </svg>
-
+          <div className="health-row">
+            <span>Today's Revenue</span>
+            <strong>{formatCurrency(daily.revenue)}</strong>
           </div>
 
-          <div className="chart-legend">
-            <span>
-              <i className="legend-revenue" />
-              Revenue
-            </span>
+          <div className="health-row">
+            <span>Today's Expenses</span>
+            <strong>{formatCurrency(daily.expenses)}</strong>
+          </div>
 
-            <span>
-              <i className="legend-profit" />
-              Profit
-            </span>
+          <div className="health-row">
+            <span>Today's Net</span>
+            <strong>{formatCurrency(daily.net_after_expenses)}</strong>
+          </div>
+
+          <div className="health-row">
+            <span>This Month's Revenue</span>
+            <strong>{formatCurrency(monthly.revenue)}</strong>
+          </div>
+
+          <div className="health-row">
+            <span>This Month's Expenses</span>
+            <strong>{formatCurrency(monthly.expenses)}</strong>
+          </div>
+
+          <div className="health-row">
+            <span>This Month's Net</span>
+            <strong>{formatCurrency(monthly.net_after_expenses)}</strong>
           </div>
         </section>
 
@@ -120,104 +162,86 @@ function Overview() {
           <div className="panel-heading">
             <div>
               <h3>Business Health</h3>
-              <p>Current performance snapshot</p>
-            </div>
-          </div>
-
-          <div className="health-score">
-            <div className="score-ring">
-              <strong>82</strong>
-              <small>/100</small>
-            </div>
-
-            <div>
-              <strong>Healthy performance</strong>
-              <p>Your business is performing well.</p>
+              <p>Based on recorded business data</p>
             </div>
           </div>
 
           <div className="health-row">
             <span>Profitability</span>
-            <strong>Good</strong>
-          </div>
-
-          <div className="health-row">
-            <span>Inventory</span>
-            <strong className="warning-text">
-              Attention
+            <strong className={netProfit >= 0 ? 'positive' : 'negative'}>
+              {netProfit >= 0 ? 'Profitable' : 'Operating at a loss'}
             </strong>
           </div>
 
           <div className="health-row">
-            <span>Sales growth</span>
-            <strong>Strong</strong>
+            <span>Inventory Records</span>
+            <strong>{inventory.length} products</strong>
+          </div>
+
+          <div className="health-row">
+            <span>Low Stock</span>
+            <strong className={lowStock.length ? 'warning-text' : 'positive'}>
+              {lowStock.length} items
+            </strong>
+          </div>
+
+          <div className="health-row">
+            <span>Recorded Sales Revenue</span>
+            <strong>{formatCurrency(dashboard.total_revenue)}</strong>
           </div>
         </section>
-
       </div>
 
       <div className="content-grid lower-grid">
-
         <section className="panel">
           <div className="panel-heading">
             <div>
               <h3>Top Selling Products</h3>
-              <p>Your best performers</p>
+              <p>Ranked by recorded units sold</p>
             </div>
-
-            <button className="text-button">
-              View all →
-            </button>
           </div>
 
-          <ProductRow
-            name="Basmati Rice 5kg"
-            category="Groceries"
-            sales="₹24,500"
-          />
-
-          <ProductRow
-            name="Sunflower Oil 1L"
-            category="Cooking essentials"
-            sales="₹18,200"
-          />
-
-          <ProductRow
-            name="Sugar 1kg"
-            category="Groceries"
-            sales="₹14,800"
-          />
+          {bestProducts.length > 0 ? (
+            bestProducts.slice(0, 5).map((product) => (
+              <ProductRow
+                key={product.product_id}
+                name={product.product_name}
+                category={`${product.units_sold} units sold`}
+                sales={formatCurrency(product.revenue)}
+              />
+            ))
+          ) : (
+            <p>No recorded product sales yet.</p>
+          )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
             <div>
               <h3>Inventory Watchlist</h3>
-              <p>Products that need attention</p>
+              <p>Products at or below reorder level</p>
             </div>
-
-            <button className="text-button">
-              View inventory →
-            </button>
           </div>
 
-          <StockRow
-            name="Toor Dal 1kg"
-            stock="4 units"
-          />
-
-          <StockRow
-            name="Milk 500ml"
-            stock="6 units"
-          />
-
-          <StockRow
-            name="Tea Powder 250g"
-            stock="8 units"
-          />
+          {lowStock.length > 0 ? (
+            lowStock.slice(0, 5).map((item) => (
+              <StockRow
+                key={item.inventory_id}
+                name={item.product_name}
+                stock={`${item.quantity} units`}
+              />
+            ))
+          ) : (
+            <p>No low-stock products. Inventory looks good!</p>
+          )}
         </section>
-
       </div>
+
+      <p className="purchase-disclaimer">
+        Financial totals include all recorded history. Gross profit is
+        estimated using current product cost prices and may differ from
+        historical purchase costs.
+      </p>
     </>
   )
 }

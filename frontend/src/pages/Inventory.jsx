@@ -1,103 +1,106 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
-const inventoryData = [
-  {
-    id: 1,
-    name: 'Basmati Rice 5kg',
-    category: 'Groceries',
-    sku: 'GR-001',
-    stock: 45,
-    minimum: 10,
-    price: 650,
-    status: 'In Stock',
-  },
-  {
-    id: 2,
-    name: 'Sunflower Oil 1L',
-    category: 'Cooking Essentials',
-    sku: 'CE-002',
-    stock: 28,
-    minimum: 10,
-    price: 145,
-    status: 'In Stock',
-  },
-  {
-    id: 3,
-    name: 'Sugar 1kg',
-    category: 'Groceries',
-    sku: 'GR-003',
-    stock: 18,
-    minimum: 10,
-    price: 48,
-    status: 'In Stock',
-  },
-  {
-    id: 4,
-    name: 'Toor Dal 1kg',
-    category: 'Groceries',
-    sku: 'GR-004',
-    stock: 4,
-    minimum: 10,
-    price: 130,
-    status: 'Low Stock',
-  },
-  {
-    id: 5,
-    name: 'Milk 500ml',
-    category: 'Dairy',
-    sku: 'DA-005',
-    stock: 6,
-    minimum: 15,
-    price: 30,
-    status: 'Low Stock',
-  },
-  {
-    id: 6,
-    name: 'Tea Powder 250g',
-    category: 'Beverages',
-    sku: 'BE-006',
-    stock: 0,
-    minimum: 8,
-    price: 110,
-    status: 'Out of Stock',
-  },
-  {
-    id: 7,
-    name: 'Wheat Flour 5kg',
-    category: 'Groceries',
-    sku: 'GR-007',
-    stock: 32,
-    minimum: 10,
-    price: 240,
-    status: 'In Stock',
-  },
-  {
-    id: 8,
-    name: 'Coffee Powder 200g',
-    category: 'Beverages',
-    sku: 'BE-008',
-    stock: 3,
-    minimum: 8,
-    price: 95,
-    status: 'Low Stock',
-  },
-]
+import {
+  getProducts,
+  getInventory,
+  getLowStock,
+  addProduct,
+  receiveStock,
+} from '../services/api'
+
+function formatCurrency(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN')}`
+}
 
 function Inventory() {
+  const [products, setProducts] = useState([])
+  const [inventory, setInventory] = useState([])
+  const [lowStockItems, setLowStockItems] = useState([])
+
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
   const [status, setStatus] = useState('All')
 
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const [showAddForm, setShowAddForm] = useState(false)
+  const [showReceiveForm, setShowReceiveForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const [form, setForm] = useState({
+    name: '',
+    category: 'General',
+    cost_price: '',
+    selling_price: '',
+    reorder_level: '5',
+  })
+
+  const [receiveForm, setReceiveForm] = useState({
+    product_id: '',
+    quantity: '',
+    unit_cost: '',
+  })
+
+  async function loadInventory() {
+    try {
+      setLoading(true)
+      setError('')
+
+      const [productData, inventoryData, lowStockData] =
+        await Promise.all([
+          getProducts(),
+          getInventory(),
+          getLowStock(),
+        ])
+
+      setProducts(productData)
+      setInventory(inventoryData)
+      setLowStockItems(lowStockData)
+    } catch (err) {
+      setError(err.message || 'Unable to load inventory.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadInventory()
+  }, [])
+
+  const inventoryMap = Object.fromEntries(
+    inventory.map((item) => [item.product_id, item])
+  )
+
+  const inventoryProducts = products.map((product) => {
+    const stockRecord = inventoryMap[product.id]
+    const stock = stockRecord?.quantity ?? 0
+
+    const productStatus =
+      stock === 0
+        ? 'Out of Stock'
+        : stock <= product.reorder_level
+          ? 'Low Stock'
+          : 'In Stock'
+
+    return {
+      ...product,
+      inventory_id: stockRecord?.id,
+      stock,
+      minimum: product.reorder_level,
+      price: product.selling_price,
+      status: productStatus,
+    }
+  })
+
   const categories = [
     'All',
-    'Groceries',
-    'Dairy',
-    'Beverages',
-    'Cooking Essentials',
+    ...new Set(products.map((product) => product.category)),
   ]
 
-  const filteredProducts = inventoryData.filter((product) => {
+  const filteredProducts = inventoryProducts.filter((product) => {
     const matchesSearch = product.name
       .toLowerCase()
       .includes(search.toLowerCase())
@@ -111,25 +114,104 @@ function Inventory() {
     return matchesSearch && matchesCategory && matchesStatus
   })
 
-  const totalProducts = inventoryData.length
+  const totalProducts = products.length
 
-  const lowStock = inventoryData.filter(
+  const lowStock = inventoryProducts.filter(
     (item) => item.status === 'Low Stock'
   ).length
 
-  const outOfStock = inventoryData.filter(
+  const outOfStock = inventoryProducts.filter(
     (item) => item.status === 'Out of Stock'
   ).length
 
-  const inventoryValue = inventoryData.reduce(
-    (total, item) => total + item.stock * item.price,
+  const inventoryValue = inventoryProducts.reduce(
+    (total, item) => total + item.stock * item.cost_price,
     0
   )
 
+  async function handleAddProduct(event) {
+    event.preventDefault()
+
+    try {
+      setSaving(true)
+      setError('')
+      setSuccess('')
+
+      await addProduct({
+        name: form.name.trim(),
+        category: form.category.trim() || 'General',
+        cost_price: Number(form.cost_price),
+        selling_price: Number(form.selling_price),
+        reorder_level: Number(form.reorder_level),
+      })
+
+      setForm({
+        name: '',
+        category: 'General',
+        cost_price: '',
+        selling_price: '',
+        reorder_level: '5',
+      })
+
+      setShowAddForm(false)
+      setSuccess('Product added successfully.')
+      await loadInventory()
+    } catch (err) {
+      setError(err.message || 'Unable to add product.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleReceiveStock(event) {
+    event.preventDefault()
+
+    try {
+      setSaving(true)
+      setError('')
+      setSuccess('')
+
+      const result = await receiveStock(
+        Number(receiveForm.product_id),
+        Number(receiveForm.quantity),
+        Number(receiveForm.unit_cost)
+      )
+
+      setReceiveForm({
+        product_id: '',
+        quantity: '',
+        unit_cost: '',
+      })
+
+      setShowReceiveForm(false)
+
+      await loadInventory()
+
+      setSuccess(
+        `Successfully received ${result.quantity_received} units. New stock: ${result.new_stock_quantity} units.`
+      )
+    } catch (err) {
+      setError(err.message || 'Unable to receive stock.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return <section className="panel">Loading inventory...</section>
+  }
+
+  if (error && products.length === 0) {
+    return (
+      <section className="panel">
+        <h3>Unable to load inventory</h3>
+        <p>{error}</p>
+      </section>
+    )
+  }
+
   return (
     <>
-      {/* Page Heading */}
-
       <div className="page-heading">
         <div>
           <p className="eyebrow">INVENTORY MANAGEMENT</p>
@@ -139,15 +221,203 @@ function Inventory() {
           </p>
         </div>
 
-        <button className="date-button">
-          + Add Product
-        </button>
+        <div className="inventory-actions">
+          <button
+            className="date-button"
+            onClick={() => {
+              setShowReceiveForm(!showReceiveForm)
+              setShowAddForm(false)
+              setError('')
+              setSuccess('')
+            }}
+          >
+            {showReceiveForm ? 'Cancel' : '+ Receive Stock'}
+          </button>
+
+          <button
+            className="date-button"
+            onClick={() => {
+              setShowAddForm(!showAddForm)
+              setShowReceiveForm(false)
+              setError('')
+              setSuccess('')
+            }}
+          >
+            {showAddForm ? 'Cancel' : '+ Add Product'}
+          </button>
+        </div>
       </div>
 
-      {/* Inventory Statistics */}
+      {error && (
+        <section className="panel">
+          <p className="warning-text">{error}</p>
+        </section>
+      )}
+
+      {success && (
+        <section className="panel">
+          <p className="positive">{success}</p>
+        </section>
+      )}
+
+      {showReceiveForm && (
+        <section className="panel inventory-table-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Receive Stock</h3>
+              <p>
+                Record newly purchased goods and update your existing stock.
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleReceiveStock}
+            className="inventory-filters"
+          >
+            <select
+              required
+              value={receiveForm.product_id}
+              onChange={(e) =>
+                setReceiveForm({
+                  ...receiveForm,
+                  product_id: e.target.value,
+                })
+              }
+            >
+              <option value="">Select Product</option>
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                </option>
+              ))}
+            </select>
+
+            <input
+              required
+              type="number"
+              min="1"
+              step="1"
+              placeholder="Quantity received"
+              value={receiveForm.quantity}
+              onChange={(e) =>
+                setReceiveForm({
+                  ...receiveForm,
+                  quantity: e.target.value,
+                })
+              }
+            />
+
+            <input
+              required
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Purchase cost per unit (₹)"
+              value={receiveForm.unit_cost}
+              onChange={(e) =>
+                setReceiveForm({
+                  ...receiveForm,
+                  unit_cost: e.target.value,
+                })
+              }
+            />
+
+            <button
+              className="date-button"
+              type="submit"
+              disabled={saving || products.length === 0}
+            >
+              {saving ? 'Updating...' : 'Confirm Stock'}
+            </button>
+          </form>
+
+          <p className="subheading">
+            Stock will increase automatically after the purchase is recorded.
+          </p>
+        </section>
+      )}
+
+      {showAddForm && (
+        <section className="panel inventory-table-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Add New Product</h3>
+              <p>
+                Enter the product details to add it to your inventory.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddProduct} className="inventory-filters">
+            <input
+              required
+              placeholder="Product name"
+              value={form.name}
+              onChange={(e) =>
+                setForm({ ...form, name: e.target.value })
+              }
+            />
+
+            <input
+              placeholder="Category"
+              value={form.category}
+              onChange={(e) =>
+                setForm({ ...form, category: e.target.value })
+              }
+            />
+
+            <input
+              required
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Cost price"
+              value={form.cost_price}
+              onChange={(e) =>
+                setForm({ ...form, cost_price: e.target.value })
+              }
+            />
+
+            <input
+              required
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Selling price"
+              value={form.selling_price}
+              onChange={(e) =>
+                setForm({ ...form, selling_price: e.target.value })
+              }
+            />
+
+            <input
+              required
+              type="number"
+              min="0"
+              placeholder="Reorder level"
+              value={form.reorder_level}
+              onChange={(e) =>
+                setForm({ ...form, reorder_level: e.target.value })
+              }
+            />
+
+            <button
+              className="date-button"
+              type="submit"
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Save Product'}
+            </button>
+          </form>
+
+          <p className="subheading">
+            New products start with zero stock. Record received stock separately.
+          </p>
+        </section>
+      )}
 
       <div className="stats-grid">
-
         <div className="stat-card">
           <div className="stat-top">
             <span>Total Products</span>
@@ -162,10 +432,8 @@ function Inventory() {
             <span>Inventory Value</span>
             <span className="stat-icon">₹</span>
           </div>
-          <h2>
-            ₹{inventoryValue.toLocaleString('en-IN')}
-          </h2>
-          <p className="positive">Current stock value</p>
+          <h2>{formatCurrency(inventoryValue)}</h2>
+          <p className="positive">At recorded cost price</p>
         </div>
 
         <div className="stat-card">
@@ -185,30 +453,28 @@ function Inventory() {
           <h2>{outOfStock}</h2>
           <p className="negative">Products unavailable</p>
         </div>
-
       </div>
-
-      {/* Low Stock Alert */}
 
       <section className="panel inventory-alert">
         <div>
           <span className="warning-text">⚠ Stock Alert</span>
-          <h3>Some products need replenishment</h3>
+          <h3>
+            {lowStock + outOfStock > 0
+              ? 'Some products need replenishment'
+              : 'All products are above their reorder levels'}
+          </h3>
           <p>
-            {lowStock + outOfStock} products are below
-            their minimum stock requirement.
+            {lowStock + outOfStock} products are below their minimum
+            stock requirement.
           </p>
         </div>
       </section>
 
-      {/* Product Table */}
-
       <section className="panel inventory-table-panel">
-
         <div className="panel-heading">
           <div>
             <h3>Product Inventory</h3>
-            <p>View and manage your available stock.</p>
+            <p>Live stock levels from your business database.</p>
           </div>
 
           <span className="inventory-count">
@@ -216,10 +482,7 @@ function Inventory() {
           </span>
         </div>
 
-        {/* Search and Filters */}
-
         <div className="inventory-filters">
-
           <input
             type="text"
             placeholder="Search products..."
@@ -247,21 +510,17 @@ function Inventory() {
             <option value="Low Stock">Low Stock</option>
             <option value="Out of Stock">Out of Stock</option>
           </select>
-
         </div>
-
-        {/* Inventory Table */}
 
         <div className="inventory-table-wrapper">
           <table className="inventory-table">
-
             <thead>
               <tr>
                 <th>PRODUCT</th>
-                <th>SKU</th>
+                <th>ID</th>
                 <th>CATEGORY</th>
                 <th>STOCK</th>
-                <th>UNIT PRICE</th>
+                <th>SELLING PRICE</th>
                 <th>STATUS</th>
               </tr>
             </thead>
@@ -270,13 +529,11 @@ function Inventory() {
               {filteredProducts.length > 0 ? (
                 filteredProducts.map((product) => (
                   <tr key={product.id}>
-
                     <td>
                       <strong>{product.name}</strong>
                     </td>
 
-                    <td>{product.sku}</td>
-
+                    <td>{product.id}</td>
                     <td>{product.category}</td>
 
                     <td>
@@ -286,9 +543,7 @@ function Inventory() {
                       </small>
                     </td>
 
-                    <td>
-                      ₹{product.price.toLocaleString('en-IN')}
-                    </td>
+                    <td>{formatCurrency(product.selling_price)}</td>
 
                     <td>
                       <span
@@ -296,14 +551,13 @@ function Inventory() {
                           product.status === 'In Stock'
                             ? 'status-in-stock'
                             : product.status === 'Low Stock'
-                            ? 'status-low-stock'
-                            : 'status-out-stock'
+                              ? 'status-low-stock'
+                              : 'status-out-stock'
                         }`}
                       >
                         {product.status}
                       </span>
                     </td>
-
                   </tr>
                 ))
               ) : (
@@ -314,10 +568,8 @@ function Inventory() {
                 </tr>
               )}
             </tbody>
-
           </table>
         </div>
-
       </section>
     </>
   )

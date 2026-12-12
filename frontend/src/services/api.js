@@ -44,6 +44,30 @@ export const getInventory = () =>
 export const getLowStock = () =>
   apiRequest('/api/inventory/low-stock')
 
+// Receive new stock
+export const receiveStock = (
+  productId,
+  quantity,
+  unitCost,
+  supplierId
+) => {
+  const params = new URLSearchParams({
+    quantity: String(quantity),
+    unit_cost: String(unitCost),
+  })
+
+  if (supplierId) {
+    params.append('supplier_id', String(supplierId))
+  }
+
+  return apiRequest(
+    `/api/inventory/${productId}/receive?${params.toString()}`,
+    {
+      method: 'POST',
+    }
+  )
+}
+
 // Sales
 export const getSales = () =>
   apiRequest('/api/sales')
@@ -56,7 +80,9 @@ export const addSale = (sale) =>
 
 // Expenses
 export const getExpenses = () =>
-  apiRequest('/api/expenses')
+  apiRequest('/api/expenses', {
+    method: 'GET',
+  })
 
 export const addExpense = (expense) =>
   apiRequest('/api/expenses', {
@@ -80,3 +106,14 @@ export const compareSuppliers = (comparisonData) =>
     method: 'POST',
     body: JSON.stringify(comparisonData),
   })
+
+// Add a product offer for a supplier
+export const addSupplierProduct = (supplierId, offerData) =>
+  apiRequest(`/api/suppliers/${supplierId}/products`, {
+    method: 'POST',
+    body: JSON.stringify(offerData),
+  })
+
+// Get products offered by a supplier
+export const getSupplierProducts = (supplierId) =>
+  apiRequest(`/api/suppliers/${supplierId}/products`)

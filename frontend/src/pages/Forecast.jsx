@@ -1,4 +1,6 @@
 
+import { useState } from 'react'
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -7,319 +9,288 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
-  BarChart,
-  Bar,
 } from 'recharts'
 
-const forecastData = [
-  { day: 'Mon', actual: 42, predicted: 46 },
-  { day: 'Tue', actual: 48, predicted: 51 },
-  { day: 'Wed', actual: 45, predicted: 49 },
-  { day: 'Thu', actual: 55, predicted: 58 },
-  { day: 'Fri', actual: 62, predicted: 65 },
-  { day: 'Sat', actual: 70, predicted: 76 },
-  { day: 'Sun', actual: 65, predicted: 72 },
-]
-
-const productForecasts = [
-  {
-    name: 'Basmati Rice 5kg',
-    currentStock: 45,
-    predictedDemand: 32,
-    recommendedStock: 40,
-    risk: 'Low',
-  },
-  {
-    name: 'Sunflower Oil 1L',
-    currentStock: 28,
-    predictedDemand: 35,
-    recommendedStock: 40,
-    risk: 'Medium',
-  },
-  {
-    name: 'Toor Dal 1kg',
-    currentStock: 4,
-    predictedDemand: 25,
-    recommendedStock: 30,
-    risk: 'High',
-  },
-  {
-    name: 'Milk 500ml',
-    currentStock: 6,
-    predictedDemand: 42,
-    recommendedStock: 45,
-    risk: 'High',
-  },
-  {
-    name: 'Sugar 1kg',
-    currentStock: 18,
-    predictedDemand: 20,
-    recommendedStock: 25,
-    risk: 'Medium',
-  },
-]
+import { apiRequest } from '../services/api'
 
 function Forecast() {
-  const highRisk = productForecasts.filter(
-    (item) => item.risk === 'High'
-  ).length
+  const [storeId, setStoreId] = useState('1')
+  const [itemId, setItemId] = useState('1')
+  const [days, setDays] = useState('7')
 
-  const totalDemand = productForecasts.reduce(
-    (total, item) => total + item.predictedDemand,
+  const [forecast, setForecast] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function generateForecast(event) {
+    event.preventDefault()
+
+    try {
+      setLoading(true)
+      setError('')
+      setForecast(null)
+
+      const result = await apiRequest('/api/forecast', {
+        method: 'POST',
+        body: JSON.stringify({
+          store_id: Number(storeId),
+          item_id: Number(itemId),
+          days: Number(days),
+        }),
+      })
+
+      setForecast(result)
+    } catch (err) {
+      setError(err.message || 'Unable to generate forecast.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const predictions = forecast?.predictions || []
+
+  const totalDemand = predictions.reduce(
+    (total, item) => total + item.predicted_demand,
     0
   )
 
+  const averageDemand = predictions.length
+    ? totalDemand / predictions.length
+    : 0
+
+  const peakDay = predictions.length
+    ? predictions.reduce((highest, item) =>
+        item.predicted_demand > highest.predicted_demand
+          ? item
+          : highest
+      )
+    : null
+
   return (
     <>
-      {/* Page Heading */}
-
       <div className="page-heading">
         <div>
           <p className="eyebrow">PREDICTIVE INTELLIGENCE</p>
           <h1>Demand Forecast</h1>
           <p className="subheading">
-            Anticipate customer demand and plan your inventory ahead.
+            Generate demand predictions using the trained ML model.
           </p>
         </div>
 
-        <button className="date-button">
-          Next 7 Days⌄
-        </button>
+        <span className="date-button">
+          ML-powered forecast
+        </span>
       </div>
-
-      {/* Forecast Summary */}
-
-      <div className="stats-grid">
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Forecast Period</span>
-            <span className="stat-icon">◷</span>
-          </div>
-          <h2>7 Days</h2>
-          <p className="positive">Upcoming period</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Predicted Demand</span>
-            <span className="stat-icon">↗</span>
-          </div>
-          <h2>{totalDemand} Units</h2>
-          <p className="positive">Across listed products</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>High Risk Products</span>
-            <span className="stat-icon">!</span>
-          </div>
-          <h2>{highRisk}</h2>
-          <p className="warning-text">Require attention</p>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">
-            <span>Forecast Status</span>
-            <span className="stat-icon">◉</span>
-          </div>
-          <h2>Sample</h2>
-          <p className="warning-text">Demo predictions</p>
-        </div>
-
-      </div>
-
-      {/* Forecast Chart */}
 
       <section className="panel forecast-main-panel">
         <div className="panel-heading">
           <div>
-            <h3>Demand Trend</h3>
-            <p>Actual sales compared with predicted demand</p>
+            <h3>Forecast Configuration</h3>
+            <p>
+              Select a store, item and prediction period.
+            </p>
           </div>
         </div>
 
-        <div className="forecast-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={forecastData}>
-              <CartesianGrid
-                stroke="#293641"
-                strokeDasharray="4 4"
-              />
+        <form
+          onSubmit={generateForecast}
+          className="inventory-filters"
+        >
+          <label>
+            <span>Store ID</span>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              required
+              value={storeId}
+              onChange={(e) => setStoreId(e.target.value)}
+            />
+          </label>
 
-              <XAxis
-                dataKey="day"
-                stroke="#82919e"
-              />
+          <label>
+            <span>Item ID</span>
+            <input
+              type="number"
+              min="1"
+              max="50"
+              required
+              value={itemId}
+              onChange={(e) => setItemId(e.target.value)}
+            />
+          </label>
 
-              <YAxis stroke="#82919e" />
+          <label>
+            <span>Forecast Period</span>
+            <select
+              value={days}
+              onChange={(e) => setDays(e.target.value)}
+            >
+              <option value="1">1 day</option>
+              <option value="3">3 days</option>
+              <option value="5">5 days</option>
+              <option value="7">7 days</option>
+            </select>
+          </label>
 
-              <Tooltip
-                contentStyle={{
-                  background: '#17232e',
-                  border: '1px solid #344450',
-                  borderRadius: '8px',
-                  color: '#fff',
-                }}
-              />
+          <button
+            type="submit"
+            className="date-button"
+            disabled={loading}
+          >
+            {loading ? 'Generating...' : 'Generate Forecast'}
+          </button>
+        </form>
 
-              <Legend />
-
-              <Line
-                type="monotone"
-                dataKey="actual"
-                name="Actual Sales"
-                stroke="#7396df"
-                strokeWidth={3}
-                dot={{ r: 4 }}
-              />
-
-              <Line
-                type="monotone"
-                dataKey="predicted"
-                name="Predicted Demand"
-                stroke="#35c9a7"
-                strokeWidth={3}
-                strokeDasharray="6 4"
-                dot={{ r: 4 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        <p className="subheading">
+          Store IDs: 1–10. Item IDs: 1–50. The model requires at least
+          30 historical records for the selected store and item.
+        </p>
       </section>
 
-      {/* Product Forecast Chart */}
-
-      <section className="panel forecast-products-panel">
-        <div className="panel-heading">
-          <div>
-            <h3>Product Demand Forecast</h3>
-            <p>Predicted demand for individual products</p>
-          </div>
-        </div>
-
-        <div className="forecast-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={productForecasts}>
-              <CartesianGrid
-                stroke="#293641"
-                strokeDasharray="4 4"
-              />
-
-              <XAxis
-                dataKey="name"
-                stroke="#82919e"
-                tick={{ fontSize: 11 }}
-                interval={0}
-              />
-
-              <YAxis stroke="#82919e" />
-
-              <Tooltip
-                contentStyle={{
-                  background: '#17232e',
-                  border: '1px solid #344450',
-                  borderRadius: '8px',
-                  color: '#fff',
-                }}
-              />
-
-              <Legend />
-
-              <Bar
-                dataKey="predictedDemand"
-                name="Predicted Demand"
-                fill="#35c9a7"
-                radius={[5, 5, 0, 0]}
-              />
-
-              <Bar
-                dataKey="currentStock"
-                name="Current Stock"
-                fill="#7396df"
-                radius={[5, 5, 0, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      {/* Product Forecast Table */}
-
-      <section className="panel forecast-table-panel">
-
-        <div className="panel-heading">
-          <div>
-            <h3>Product-wise Forecast</h3>
-            <p>Understand upcoming demand and stock risks.</p>
-          </div>
-        </div>
-
-        <div className="forecast-table-wrapper">
-          <table className="forecast-table">
-
-            <thead>
-              <tr>
-                <th>PRODUCT</th>
-                <th>CURRENT STOCK</th>
-                <th>PREDICTED DEMAND</th>
-                <th>RECOMMENDED STOCK</th>
-                <th>RISK LEVEL</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {productForecasts.map((product) => (
-                <tr key={product.name}>
-
-                  <td>
-                    <strong>{product.name}</strong>
-                  </td>
-
-                  <td>{product.currentStock} units</td>
-
-                  <td>{product.predictedDemand} units</td>
-
-                  <td>{product.recommendedStock} units</td>
-
-                  <td>
-                    <span
-                      className={`forecast-risk ${
-                        product.risk === 'High'
-                          ? 'risk-high'
-                          : product.risk === 'Medium'
-                          ? 'risk-medium'
-                          : 'risk-low'
-                      }`}
-                    >
-                      {product.risk} Risk
-                    </span>
-                  </td>
-
-                </tr>
-              ))}
-            </tbody>
-
-          </table>
-        </div>
-
-      </section>
-
-      {/* Forecast Insight */}
-
-      <section className="panel forecast-insight">
-        <div>
-          <p className="eyebrow">FORECAST INSIGHT</p>
-          <h3>Products requiring attention</h3>
-          <p>
-            Toor Dal and Milk currently have high predicted
-            demand risk based on the sample forecast.
-            Review their stock before the next replenishment cycle.
+      {error && (
+        <section className="panel">
+          <h3 className="warning-text">Forecast unavailable</h3>
+          <p>{error}</p>
+          <p className="subheading">
+            Check that the trained model and historical dataset are
+            available in the backend ML folder.
           </p>
-        </div>
-      </section>
+        </section>
+      )}
 
+      {forecast && (
+        <>
+          <div className="stats-grid">
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Forecast Period</span>
+                <span className="stat-icon">◷</span>
+              </div>
+              <h2>{predictions.length} Days</h2>
+              <p className="positive">Generated successfully</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Total Predicted Demand</span>
+                <span className="stat-icon">↗</span>
+              </div>
+              <h2>{totalDemand} Units</h2>
+              <p className="positive">Across forecast period</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Average Daily Demand</span>
+                <span className="stat-icon">∅</span>
+              </div>
+              <h2>{averageDemand.toFixed(1)} Units</h2>
+              <p>Per day</p>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Peak Demand</span>
+                <span className="stat-icon">!</span>
+              </div>
+              <h2>{peakDay?.predicted_demand || 0} Units</h2>
+              <p>{peakDay?.date || 'No prediction'}</p>
+            </div>
+          </div>
+
+          <section className="panel forecast-main-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Predicted Demand Trend</h3>
+                <p>
+                  Store {forecast.store_id} · Item {forecast.item_id}
+                </p>
+              </div>
+            </div>
+
+            <div className="forecast-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={predictions}>
+                  <CartesianGrid
+                    stroke="#293641"
+                    strokeDasharray="4 4"
+                  />
+
+                  <XAxis
+                    dataKey="date"
+                    stroke="#82919e"
+                  />
+
+                  <YAxis
+                    stroke="#82919e"
+                    allowDecimals={false}
+                  />
+
+                  <Tooltip
+                    contentStyle={{
+                      background: '#17232e',
+                      border: '1px solid #344450',
+                      borderRadius: '8px',
+                      color: '#fff',
+                    }}
+                  />
+
+                  <Line
+                    type="monotone"
+                    dataKey="predicted_demand"
+                    name="Predicted Demand"
+                    stroke="#35c9a7"
+                    strokeWidth={3}
+                    dot={{ r: 4 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          <section className="panel forecast-products-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Daily Predictions</h3>
+                <p>Forecast values returned by the ML backend.</p>
+              </div>
+            </div>
+
+            <div className="inventory-table-wrapper">
+              <table className="inventory-table">
+                <thead>
+                  <tr>
+                    <th>DATE</th>
+                    <th>STORE ID</th>
+                    <th>ITEM ID</th>
+                    <th>PREDICTED DEMAND</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {predictions.map((item) => (
+                    <tr key={item.date}>
+                      <td>{item.date}</td>
+                      <td>{forecast.store_id}</td>
+                      <td>{forecast.item_id}</td>
+                      <td>
+                        <strong>{item.predicted_demand} units</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <p className="purchase-disclaimer">
+            These are model-generated demand estimates, not guaranteed
+            sales. Store and item IDs refer to the ML training dataset
+            and are not yet mapped to the business product catalogue.
+          </p>
+        </>
+      )}
     </>
   )
 }
