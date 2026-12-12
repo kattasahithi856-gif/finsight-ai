@@ -110,7 +110,6 @@ class PurchaseAnalysisRequest(BaseModel):
     selling_price: float = Field(ge=0)
     budget: float = Field(ge=0)
     minimum_order_quantity: int = Field(default=1, ge=1)
-    recent_units_sold: int = Field(default=0, ge=0)
 
 
 class PurchaseAnalysisResponse(BaseModel):
@@ -161,3 +160,19 @@ class DashboardSummary(BaseModel):
     daily_summary: dict
     monthly_summary: dict
     assumptions: list[str]
+
+class ForecastRequest(BaseModel):
+    store_id: int = Field(ge=1, le=10)
+    item_id: int = Field(ge=1, le=50)
+    days: int = Field(default=7, ge=1, le=7)
+
+
+class ForecastDayResponse(BaseModel):
+    date: str
+    predicted_demand: int
+
+
+class ForecastResponse(BaseModel):
+    store_id: int
+    item_id: int
+    predictions: list[ForecastDayResponse]    

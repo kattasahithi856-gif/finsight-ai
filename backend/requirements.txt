@@ -1,6 +1,11 @@
+a
 fastapi
 uvicorn[standard]
 sqlalchemy
 pydantic
 google-genai
 python-dotenv
+pandas
+numpy
+scikit-learn
+joblib

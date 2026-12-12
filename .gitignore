@@ -1,7 +1,18 @@
-# Byte-compiled / optimized / DLL files
+# Machine Learning model artifacts
+ML/model_artifacts/
+*.pkl
+*.joblib
+*.h5
+*.keras
+*.pt
+*.pth
+
+# Python cache
+ Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
 *$py.class
+*.pyc
 
 # C extensions
 *.so

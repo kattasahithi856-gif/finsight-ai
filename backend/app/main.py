@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi import FastAPI
 
+
 from app.database import create_tables
 from app.routers import (
     dashboard,
@@ -15,6 +16,7 @@ from app.routers import (
     sales,
     suppliers,
     ai,
+    forecast,
 )
 
 
@@ -53,6 +55,7 @@ for router_module in (
     purchase,
     suppliers,
     ai,
+    forecast,
 ):
     app.include_router(router_module.router, prefix="/api")
 
