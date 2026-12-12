@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import { apiRequest } from '../services/api'
 
 const quickQuestions = [
   'How is my business performing?',
@@ -8,83 +9,60 @@ const quickQuestions = [
   'How can I improve my profit?',
 ]
 
-const sampleReplies = [
-  {
-    keywords: ['business', 'performance', 'profit'],
-    reply:
-      'Your sample dashboard shows revenue of ₹2,48,500 and net profit of ₹1,05,700. Your inventory also has some products that need attention. Consider reviewing low-stock items before your next purchase.',
-  },
-  {
-    keywords: ['restock', 'stock', 'inventory'],
-    reply:
-      'Based on the sample inventory, Toor Dal, Milk and Tea Powder need attention. Check their predicted demand and current stock before deciding how much to reorder.',
-  },
-  {
-    keywords: ['product', 'selling', 'profitable'],
-    reply:
-      'Basmati Rice, Sunflower Oil and Sugar are among the top-selling products in the sample dashboard. Compare their sales revenue with purchase costs to understand their actual profitability.',
-  },
-  {
-    keywords: ['improve', 'increase', 'margin'],
-    reply:
-      'You can start by reviewing product-wise profit margins, comparing supplier prices and avoiding excess inventory. Purchase quantities should be planned using expected demand and your available budget.',
-  },
-]
-
-function getAdvisorReply(question) {
-  const normalizedQuestion = question.toLowerCase()
-
-  const matchedReply = sampleReplies.find((item) =>
-    item.keywords.some((keyword) =>
-      normalizedQuestion.includes(keyword)
-    )
-  )
-
-  if (matchedReply) {
-    return matchedReply.reply
-  }
-
-  return 'I can help you understand your business data, inventory, sales and purchasing decisions. Try asking about your business performance, products that need restocking or ways to improve profit.'
-}
-
 function AIAdvisor() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Hello! I am your Finsight AI Business Advisor. I can help you understand your business performance, inventory and purchasing decisions. What would you like to know?',
+      text: 'Hello! I am your Finsight AI Business Advisor. Ask me about your business performance, inventory, sales or purchasing decisions.',
     },
   ])
 
   const [question, setQuestion] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  function sendMessage(text = question) {
+  async function sendMessage(text = question) {
     const trimmedQuestion = text.trim()
 
-    if (!trimmedQuestion) return
-
-    const userMessage = {
-      role: 'user',
-      text: trimmedQuestion,
-    }
-
-    const assistantMessage = {
-      role: 'assistant',
-      text: getAdvisorReply(trimmedQuestion),
-    }
+    if (!trimmedQuestion || loading) return
 
     setMessages((previous) => [
       ...previous,
-      userMessage,
-      assistantMessage,
+      { role: 'user', text: trimmedQuestion },
     ])
 
     setQuestion('')
+    setLoading(true)
+
+    try {
+      const response = await apiRequest('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: trimmedQuestion,
+        }),
+      })
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: 'assistant',
+          text: response.reply,
+        },
+      ])
+    } catch (error) {
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: 'assistant',
+          text: `Sorry, I couldn't get a response from the AI service. ${error.message}`,
+        },
+      ])
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
     <>
-      {/* Page Heading */}
-
       <div className="page-heading">
         <div>
           <p className="eyebrow">INTELLIGENT BUSINESS ASSISTANT</p>
@@ -95,27 +73,22 @@ function AIAdvisor() {
         </div>
       </div>
 
-      {/* Advisor Introduction */}
-
       <section className="panel advisor-welcome">
         <div className="advisor-avatar">✧</div>
 
         <div>
           <span className="advisor-online">
-            ● Assistant available
+            ● AI Advisor
           </span>
 
           <h3>Your business, better understood.</h3>
 
           <p>
             Ask questions about sales, profit, inventory and
-            purchasing. Finsight AI is designed to turn business
-            information into actionable insights.
+            purchasing. Get insights to support your business decisions.
           </p>
         </div>
       </section>
-
-      {/* Quick Questions */}
 
       <section className="advisor-quick-section">
         <h3>Suggested questions</h3>
@@ -126,6 +99,7 @@ function AIAdvisor() {
               key={item}
               className="advisor-question"
               onClick={() => sendMessage(item)}
+              disabled={loading}
             >
               {item}
               <span>→</span>
@@ -134,10 +108,7 @@ function AIAdvisor() {
         </div>
       </section>
 
-      {/* Chat Interface */}
-
       <section className="panel advisor-chat-panel">
-
         <div className="advisor-chat-header">
           <div>
             <h3>Business Conversation</h3>
@@ -145,12 +116,11 @@ function AIAdvisor() {
           </div>
 
           <span className="advisor-status">
-            Demo mode
+            {loading ? 'Thinking...' : 'Ready'}
           </span>
         </div>
 
         <div className="advisor-messages">
-
           {messages.map((message, index) => (
             <div
               key={index}
@@ -176,9 +146,16 @@ function AIAdvisor() {
             </div>
           ))}
 
+          {loading && (
+            <div className="advisor-message assistant-message">
+              <div className="message-avatar">✧</div>
+              <div className="message-content">
+                <span>Finsight AI</span>
+                <p>Analyzing your question...</p>
+              </div>
+            </div>
+          )}
         </div>
-
-        {/* Message Input */}
 
         <form
           className="advisor-input-area"
@@ -192,21 +169,21 @@ function AIAdvisor() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask something about your business..."
+            disabled={loading}
           />
 
           <button
             type="submit"
-            disabled={!question.trim()}
+            disabled={!question.trim() || loading}
           >
-            Send →
+            {loading ? 'Sending...' : 'Send →'}
           </button>
         </form>
 
         <p className="advisor-disclaimer">
-          Demo responses use predefined sample information.
-          Connect the AI backend for data-grounded answers.
+          AI-generated insights should be verified against your actual
+          business records before making purchasing decisions.
         </p>
-
       </section>
     </>
   )
