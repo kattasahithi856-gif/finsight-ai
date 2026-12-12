@@ -1,6 +1,7 @@
 """FastAPI application entry point for Finsight AI."""
 
 from contextlib import asynccontextmanager
+from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi import FastAPI
 
@@ -13,6 +14,7 @@ from app.routers import (
     purchase,
     sales,
     suppliers,
+    ai,
 )
 
 
@@ -32,7 +34,16 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 for router_module in (
     products,
     inventory,
@@ -41,6 +52,7 @@ for router_module in (
     dashboard,
     purchase,
     suppliers,
+    ai,
 ):
     app.include_router(router_module.router, prefix="/api")
 
