@@ -1,0 +1,2 @@
+ML/model_artifacts/*.pkl filter=lfs diff=lfs merge=lfs -text
+ML/model_artifacts/*.csv filter=lfs diff=lfs merge=lfs -text
