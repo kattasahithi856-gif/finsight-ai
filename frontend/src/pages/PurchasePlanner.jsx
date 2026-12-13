@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import {
   getProducts,
   getInventory,
+  getSuppliers,
+  getSupplierProducts,
   analysePurchase,
 } from '../services/api'
 
@@ -16,12 +18,20 @@ function formatCurrency(value) {
 function PurchasePlanner() {
   const [products, setProducts] = useState([])
   const [inventory, setInventory] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+
   const [selectedProduct, setSelectedProduct] = useState('')
   const [budget, setBudget] = useState('10000')
   const [predictedDemand, setPredictedDemand] = useState('30')
   const [safetyStock, setSafetyStock] = useState('5')
   const [purchasePrice, setPurchasePrice] = useState('')
   const [minimumOrder, setMinimumOrder] = useState('1')
+
+  // Supplier offer state
+  const [supplierOffers, setSupplierOffers] = useState([])
+  const [selectedOfferKey, setSelectedOfferKey] = useState('')
+  const [offersLoading, setOffersLoading] = useState(false)
+  const [offerError, setOfferError] = useState('')
 
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -31,20 +41,26 @@ function PurchasePlanner() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [productData, inventoryData] = await Promise.all([
-          getProducts(),
-          getInventory(),
-        ])
+        setLoading(true)
+        setError('')
+
+        const [productData, inventoryData, supplierData] =
+          await Promise.all([
+            getProducts(),
+            getInventory(),
+            getSuppliers(),
+          ])
 
         setProducts(productData)
         setInventory(inventoryData)
+        setSuppliers(supplierData)
 
         if (productData.length > 0) {
           setSelectedProduct(String(productData[0].id))
           setPurchasePrice(String(productData[0].cost_price))
         }
       } catch (err) {
-        setError(err.message || 'Unable to load products.')
+        setError(err.message || 'Unable to load purchase planner data.')
       } finally {
         setLoading(false)
       }
@@ -52,6 +68,94 @@ function PurchasePlanner() {
 
     loadData()
   }, [])
+
+  // Load supplier offers whenever the selected product changes.
+  useEffect(() => {
+    if (!selectedProduct || suppliers.length === 0) {
+      setSupplierOffers([])
+      setSelectedOfferKey('')
+      return
+    }
+
+    let cancelled = false
+
+    async function loadSupplierOffers() {
+      try {
+        setOffersLoading(true)
+        setOfferError('')
+        setSupplierOffers([])
+        setSelectedOfferKey('')
+
+        const offerGroups = await Promise.all(
+          suppliers.map(async (supplier) => {
+            const offers = await getSupplierProducts(supplier.id)
+
+            return (Array.isArray(offers) ? offers : [])
+              .filter(
+                (offer) =>
+                  Number(offer.product_id) === Number(selectedProduct)
+              )
+              .map((offer) => ({
+                ...offer,
+                supplier_id: supplier.id,
+                supplier_name: supplier.name,
+                supplier_location: supplier.location,
+                offer_key: `${supplier.id}-${offer.product_id}`,
+              }))
+          })
+        )
+
+        if (cancelled) return
+
+        const availableOffers = offerGroups.flat()
+
+        setSupplierOffers(availableOffers)
+
+        if (availableOffers.length > 0) {
+          const firstOffer = availableOffers[0]
+
+          setSelectedOfferKey(firstOffer.offer_key)
+          setPurchasePrice(String(firstOffer.unit_price))
+          setMinimumOrder(
+            String(firstOffer.minimum_order_quantity)
+          )
+        } else {
+          const selected = products.find(
+            (item) => item.id === Number(selectedProduct)
+          )
+
+          setPurchasePrice(String(selected?.cost_price ?? ''))
+          setMinimumOrder('1')
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setOfferError(
+            err.message || 'Unable to load supplier offers.'
+          )
+
+          setSupplierOffers([])
+          setSelectedOfferKey('')
+
+          const selected = products.find(
+            (item) => item.id === Number(selectedProduct)
+          )
+
+          setPurchasePrice(String(selected?.cost_price ?? ''))
+          setMinimumOrder('1')
+        }
+      } finally {
+        if (!cancelled) {
+          setOffersLoading(false)
+        }
+      }
+    }
+
+    loadSupplierOffers()
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedProduct, suppliers, products])
 
   const product = products.find(
     (item) => item.id === Number(selectedProduct)
@@ -63,9 +167,14 @@ function PurchasePlanner() {
 
   const currentStock = stockRecord?.quantity ?? 0
 
+  const selectedOffer = supplierOffers.find(
+    (offer) => offer.offer_key === selectedOfferKey
+  )
+
   function handleProductChange(value) {
     setSelectedProduct(value)
     setResult(null)
+    setOfferError('')
 
     const selected = products.find(
       (item) => item.id === Number(value)
@@ -73,6 +182,23 @@ function PurchasePlanner() {
 
     if (selected) {
       setPurchasePrice(String(selected.cost_price))
+      setMinimumOrder('1')
+    }
+  }
+
+  function handleOfferChange(value) {
+    setSelectedOfferKey(value)
+    setResult(null)
+
+    const offer = supplierOffers.find(
+      (item) => item.offer_key === value
+    )
+
+    if (offer) {
+      setPurchasePrice(String(offer.unit_price))
+      setMinimumOrder(
+        String(offer.minimum_order_quantity)
+      )
     }
   }
 
@@ -80,6 +206,17 @@ function PurchasePlanner() {
     event.preventDefault()
 
     if (!product) return
+
+    if (
+      Number(budget) < 0 ||
+      Number(predictedDemand) < 0 ||
+      Number(safetyStock) < 0 ||
+      Number(purchasePrice) <= 0 ||
+      Number(minimumOrder) < 1
+    ) {
+      setError('Please enter valid purchase values.')
+      return
+    }
 
     try {
       setAnalysing(true)
@@ -106,7 +243,11 @@ function PurchasePlanner() {
   }
 
   if (loading) {
-    return <section className="panel">Loading purchase planner...</section>
+    return (
+      <section className="panel">
+        Loading purchase planner...
+      </section>
+    )
   }
 
   if (!products.length) {
@@ -134,7 +275,9 @@ function PurchasePlanner() {
         <div className="panel-heading">
           <div>
             <h3>Plan Your Purchase</h3>
-            <p>Enter your demand estimate and purchasing constraints.</p>
+            <p>
+              Use demand estimates, supplier prices and purchasing constraints.
+            </p>
           </div>
         </div>
 
@@ -191,9 +334,90 @@ function PurchasePlanner() {
                 onChange={(e) => setSafetyStock(e.target.value)}
               />
             </div>
+          </div>
 
+          {/* Supplier offer selection */}
+          <div className="panel supplier-offer-selector">
+            <div className="panel-heading">
+              <div>
+                <h3>Supplier Selection</h3>
+                <p>
+                  Choose a registered wholesaler offer for this product.
+                </p>
+              </div>
+            </div>
+
+            {offersLoading ? (
+              <p className="subheading">
+                Loading supplier offers...
+              </p>
+            ) : supplierOffers.length > 0 ? (
+              <div className="purchase-field">
+                <label htmlFor="supplier-offer">
+                  Available Supplier Offers
+                </label>
+
+                <select
+                  id="supplier-offer"
+                  value={selectedOfferKey}
+                  onChange={(e) => handleOfferChange(e.target.value)}
+                >
+                  {supplierOffers.map((offer) => (
+                    <option
+                      key={offer.offer_key}
+                      value={offer.offer_key}
+                    >
+                      {offer.supplier_name} —{' '}
+                      {formatCurrency(offer.unit_price)} per unit
+                      {' | MOQ: '}
+                      {offer.minimum_order_quantity}
+                    </option>
+                  ))}
+                </select>
+
+                {selectedOffer && (
+                  <div className="purchase-product-details">
+                    <div>
+                      <span>Selected Supplier</span>
+                      <strong>{selectedOffer.supplier_name}</strong>
+                    </div>
+
+                    <div>
+                      <span>Location</span>
+                      <strong>
+                        {selectedOffer.supplier_location || 'Not recorded'}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Wholesale Price</span>
+                      <strong>
+                        {formatCurrency(selectedOffer.unit_price)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="subheading">
+                No registered offers found for this product.
+                You can enter the purchase price and MOQ manually below.
+              </p>
+            )}
+
+            {offerError && (
+              <p className="warning-text">
+                {offerError} You can still enter purchase details manually.
+              </p>
+            )}
+          </div>
+
+          {/* Purchase details */}
+          <div className="purchase-input-grid">
             <div className="purchase-field">
-              <label htmlFor="price-input">Purchase Price per Unit (₹)</label>
+              <label htmlFor="price-input">
+                Purchase Price per Unit (₹)
+              </label>
               <input
                 id="price-input"
                 type="number"
@@ -201,19 +425,28 @@ function PurchasePlanner() {
                 step="0.01"
                 required
                 value={purchasePrice}
-                onChange={(e) => setPurchasePrice(e.target.value)}
+                onChange={(e) => {
+                  setPurchasePrice(e.target.value)
+                  setResult(null)
+                }}
               />
             </div>
 
             <div className="purchase-field">
-              <label htmlFor="moq-input">Supplier Minimum Order</label>
+              <label htmlFor="moq-input">
+                Supplier Minimum Order
+              </label>
               <input
                 id="moq-input"
                 type="number"
                 min="1"
+                step="1"
                 required
                 value={minimumOrder}
-                onChange={(e) => setMinimumOrder(e.target.value)}
+                onChange={(e) => {
+                  setMinimumOrder(e.target.value)
+                  setResult(null)
+                }}
               />
             </div>
           </div>
@@ -238,7 +471,7 @@ function PurchasePlanner() {
           <button
             type="submit"
             className="date-button"
-            disabled={analysing}
+            disabled={analysing || offersLoading}
           >
             {analysing ? 'Analysing...' : 'Analyse Purchase'}
           </button>
@@ -259,6 +492,11 @@ function PurchasePlanner() {
                 <p className="eyebrow">BACKEND RECOMMENDATION</p>
                 <h3>{product.name}</h3>
                 <p>{result.recommendation}</p>
+                {selectedOffer && (
+                  <p className="subheading">
+                    Supplier: {selectedOffer.supplier_name}
+                  </p>
+                )}
               </div>
 
               <span className="recommendation-tag">
@@ -322,7 +560,9 @@ function PurchasePlanner() {
                 <span>Profit Margin</span>
                 <span className="stat-icon">%</span>
               </div>
-              <h2>{Number(result.profit_margin_percent).toFixed(1)}%</h2>
+              <h2>
+                {Number(result.profit_margin_percent).toFixed(1)}%
+              </h2>
               <p>Estimated gross margin</p>
             </div>
 
@@ -367,12 +607,14 @@ function PurchasePlanner() {
               <div
                 className="budget-progress-fill"
                 style={{
-                  width: `${Number(budget) > 0
-                    ? Math.min(
-                        100,
-                        (result.total_investment / Number(budget)) * 100
-                      )
-                    : 0}%`,
+                  width: `${
+                    Number(budget) > 0
+                      ? Math.min(
+                          100,
+                          (result.total_investment / Number(budget)) * 100
+                        )
+                      : 0
+                  }%`,
                 }}
               />
             </div>
@@ -386,19 +628,29 @@ function PurchasePlanner() {
               </div>
             </div>
 
-            <ul>
-              {result.assumptions.map((assumption, index) => (
-                <li key={index}>{assumption}</li>
-              ))}
-            </ul>
+            {Array.isArray(result.assumptions) &&
+            result.assumptions.length > 0 ? (
+              <ul>
+                {result.assumptions.map((assumption, index) => (
+                  <li key={index}>{assumption}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="subheading">
+                Estimates assume the recommended units are sold at the
+                current selling price.
+              </p>
+            )}
           </section>
         </>
       )}
 
       <p className="purchase-disclaimer">
-        Predicted demand is entered as an estimate and is not actual sales.
-        Expected revenue and gross profit assume every recommended unit sells
-        at the current selling price. This analysis does not change inventory.
+        Predicted demand is an estimate and is not actual sales.
+        Expected revenue and gross profit assume every recommended unit
+        sells at the current selling price. Supplier offers provide
+        recorded prices and minimum order quantities, not guaranteed
+        availability. This analysis does not change inventory.
       </p>
     </>
   )
